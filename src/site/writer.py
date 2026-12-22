@@ -17,8 +17,8 @@ from typing import List, Optional
 from pydantic import BaseModel, ValidationError
 
 from src.site.awards import (
-    game_of_the_week, injured_starters, injury_spotlight, playoff_picture, playoff_talk_ok,
-    power_rankings, season_table, week_median, weekly_awards,
+    BRACKET_LABELS, game_of_the_week, injured_starters, injury_spotlight, playoff_bracket, playoff_picture,
+    playoff_talk_ok, power_rankings, season_table, week_median, weekly_awards,
 )
 
 MODEL = "sonnet"  # Claude Code alias for the latest Sonnet
@@ -90,7 +90,18 @@ field only — don't mention playoffs, playoff lines or seeding anywhere else in
 - results: one 1-2 sentence blurb per completed matchup last week.
 - teams: 1-2 sentences per team on their season so far. awards: one sentence per award.
 - round_up: 3-5 short paragraphs: state of the league, trends, what to watch.
-Plain text, no markdown."""
+Plain text, no markdown.
+
+PLAYOFFS: when phase is "playoffs", the regular season is over and the newsletter is about the bracket. \
+Lead with who advanced and who was eliminated (use seeds, e.g. "#4 Greg"), byes, and the next round's \
+title-bracket matchups; scores are supporting detail (an upset's margin, a heartbreak loss), not the story. \
+Each game carries a bracket: "Playoffs" (the title bracket), "Consolation" (eliminated playoff teams), or \
+"Toilet Bowl". The toilet bowl is a race for LAST place: losing a toilet-bowl game keeps a team alive for \
+last, winning one makes it safe (use bracket.last_place_alive / last_place_safe). The Median can never \
+finish last, so never count it in that race. There is no weekly payout in the playoffs — never mention a \
+payout, prize money or Venmo. Don't call it the regular season, and skip median/luck talk unless it \
+decided a bracket game. Records, power rankings and luck are final regular-season numbers. The playoffs \
+field covers the bracket (who's left, who's out, the toilet-bowl race), not a "playoff picture"."""
 
 
 def _spotlight_brief(data: dict, label) -> Optional[dict]:
@@ -123,6 +134,8 @@ def _brief(data: dict) -> dict:
         for m in matchups:
             h, a = m["home"], m["away"]
             g = {"home_id": h["team_id"], "away_id": a["team_id"], "home": label(h["team_id"]), "away": label(a["team_id"])}
+            if m.get("bracket", "NONE") != "NONE":
+                g["bracket"] = BRACKET_LABELS.get(m["bracket"], m["bracket"])
             if upcoming:
                 for side, s in (("home", h), ("away", a)):
                     if teams[s["team_id"]]["is_fake"]:
@@ -137,8 +150,19 @@ def _brief(data: dict) -> dict:
         return out
 
     gotw = game_of_the_week(data)
+    bracket = playoff_bracket(data)
+    seed = lambda tid: f"#{teams[tid]['standing']} {label(tid)}"  # noqa: E731
     return {
         "league": data["league_name"],
+        "phase": "playoffs" if data.get("playoffs") else "regular_season",
+        "bracket": {
+            "byes_last_week": [seed(t) for t in bracket["byes"]],
+            "advanced_last_week": [seed(r["winner"]) for r in bracket["results"] if r["bracket"] == "WINNERS_BRACKET"],
+            "eliminated_last_week": [seed(t) for t in bracket["eliminated"]],
+            "still_alive_for_title": [seed(t) for t in bracket["alive"]],
+            "last_place_alive": [label(t) for t in bracket["last_place_alive"]],
+            "last_place_safe": [label(t) for t in bracket["last_place_safe"]],
+        } if bracket else None,
         "upcoming_week": data["next_week"],
         "last_completed_week": week,
         "playoff_spots": data.get("playoff_teams"),
