@@ -161,6 +161,21 @@ class TestPlayoffs(unittest.TestCase):
         # Toilet bowl: losing keeps you alive for last; the fake team never counts.
         self.assertEqual(b["last_place_alive"], ["4"])
         self.assertEqual(b["last_place_safe"], ["5"])
+        self.assertEqual(b["league_loser"], [])
+
+    def test_league_loser_settled_when_last_team_draws_fake(self):
+        up = self.data["upcoming"]
+        self.data["upcoming"] = up + [{"bracket": "LOSERS_CONSOLATION_LADDER", "home": _side(FAKE, 0.0), "away": _side("4", 0.0)}]
+        b = playoff_bracket(self.data)
+        self.assertEqual(b["league_loser"], ["4"])
+        self.assertEqual(b["last_place_alive"], [])
+
+    def test_last_place_open_when_last_team_draws_real_opponent(self):
+        up = self.data["upcoming"]
+        self.data["upcoming"] = up + [{"bracket": "LOSERS_CONSOLATION_LADDER", "home": _side("5", 0.0), "away": _side("4", 0.0)}]
+        b = playoff_bracket(self.data)
+        self.assertEqual(b["league_loser"], [])
+        self.assertEqual(b["last_place_alive"], ["4"])
 
     def test_no_bracket_in_regular_season(self):
         self.assertIsNone(playoff_bracket(_data()))

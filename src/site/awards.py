@@ -274,7 +274,8 @@ def playoff_bracket(data: dict) -> Optional[dict]:
 
     {"byes": [tid], "results": [{bracket, winner, loser, w_score, l_score}],
      "alive": [tid still in the title bracket], "eliminated": [tid knocked out last week],
-     "last_place_alive": [tid], "last_place_safe": [tid]}
+     "last_place_alive": [tid], "last_place_safe": [tid],
+     "league_loser": [tid] once last place is settled, else []}
     """
     if not data.get("playoffs"):
         return None
@@ -300,8 +301,18 @@ def playoff_bracket(data: dict) -> Optional[dict]:
                 if tid == fake:
                     continue
                 lost_all[tid] = lost_all.get(tid, True) and m[me]["score"] < m[opp]["score"]
+    # Settled once one team is left and it has no real opponent to hand last place to:
+    # it plays the fake team next, or the season is over.
+    last_alive = [t for t, v in lost_all.items() if v]
+    league_loser: List[str] = []
+    if len(last_alive) == 1:
+        opponents = [b["team_id"] for m in data["upcoming"] for a, b in ((m["home"], m["away"]), (m["away"], m["home"]))
+                     if a["team_id"] == last_alive[0]]
+        if opponents == [fake] or not data["upcoming"]:
+            league_loser, last_alive = last_alive, []
     return {
         "byes": byes, "results": results, "alive": alive, "eliminated": eliminated,
-        "last_place_alive": [t for t, v in lost_all.items() if v],
+        "league_loser": league_loser,
+        "last_place_alive": last_alive,
         "last_place_safe": [t for t, v in lost_all.items() if not v],
     }

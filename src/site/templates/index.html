@@ -269,7 +269,7 @@ footer { border-top: 1px solid var(--rule); padding-top: 20px; padding-bottom: 4
     <div class="section-head"><h3>The Bracket</h3><span class="meta">{{ data.playoff_teams }} teams · seeds = regular-season finish</span></div>
     <p class="section-copy">{{ copy.playoffs }}</p>
     <div class="tiers">
-      {% for key, label, cls in [("alive", "Still alive for the title", "in"), ("eliminated", "Knocked out last week", "miracle"), ("last_place_alive", "Alive for last place", "miracle"), ("last_place_safe", "Safe from last", "in")] %}
+      {% for key, label, cls in [("alive", "Still alive for the title", "in"), ("eliminated", "Knocked out last week", "miracle"), ("league_loser", "League loser", "miracle"), ("last_place_alive", "Alive for last place", "miracle"), ("last_place_safe", "Safe from last", "in")] %}
       {% if bracket[key] %}
       <div class="tier tier-{{ cls }}"><p class="kicker">{{ label }}</p>
         <ul>{% for tid in bracket[key] %}<li>{% if key in ("alive", "eliminated") %}#{{ teams[tid].standing }} {% endif %}{{ teams[tid].name }} <span class="meta">{{ teams[tid].manager }}</span></li>{% endfor %}</ul></div>

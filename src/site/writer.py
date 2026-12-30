@@ -97,7 +97,9 @@ Lead with who advanced and who was eliminated (use seeds, e.g. "#4 Greg"), byes,
 title-bracket matchups; scores are supporting detail (an upset's margin, a heartbreak loss), not the story. \
 Each game carries a bracket: "Playoffs" (the title bracket), "Consolation" (eliminated playoff teams), or \
 "Toilet Bowl". The toilet bowl is a race for LAST place: losing a toilet-bowl game keeps a team alive for \
-last, winning one makes it safe (use bracket.last_place_alive / last_place_safe). The Median can never \
+last, winning one makes it safe (use bracket.last_place_alive / last_place_safe). If bracket.league_loser \
+is set, last place is already settled: that team is the league loser whatever happens in its next game, so \
+never say it can still escape, and don't invent what the loser's punishment is. The Median can never \
 finish last, so never count it in that race. There is no weekly payout in the playoffs — never mention a \
 payout, prize money or Venmo. Don't call it the regular season, and skip median/luck talk unless it \
 decided a bracket game. Records, power rankings and luck are final regular-season numbers. The playoffs \
@@ -160,6 +162,7 @@ def _brief(data: dict) -> dict:
             "advanced_last_week": [seed(r["winner"]) for r in bracket["results"] if r["bracket"] == "WINNERS_BRACKET"],
             "eliminated_last_week": [seed(t) for t in bracket["eliminated"]],
             "still_alive_for_title": [seed(t) for t in bracket["alive"]],
+            "league_loser": [label(t) for t in bracket["league_loser"]],
             "last_place_alive": [label(t) for t in bracket["last_place_alive"]],
             "last_place_safe": [label(t) for t in bracket["last_place_safe"]],
         } if bracket else None,
