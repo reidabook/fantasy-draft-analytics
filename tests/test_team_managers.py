@@ -39,6 +39,10 @@ class TestEspnGetTeamManagers(unittest.TestCase):
         league = FakeLeague([FakeTeam("Nice Pitts", [owner("Tyler", "Carwell")])])
         self.assertEqual(espn_get_team_managers(league), {"Nice Pitts": "Tex"})
 
+    def test_gardiner_override_is_dan(self):
+        league = FakeLeague([FakeTeam("The Flutes", [owner("Daniel", "Gardiner")])])
+        self.assertEqual(espn_get_team_managers(league), {"The Flutes": "Dan"})
+
     def test_overrides_are_case_insensitive(self):
         league = FakeLeague([FakeTeam("Nice Pitts", [owner("tyler", "carwell")])])
         self.assertEqual(espn_get_team_managers(league), {"Nice Pitts": "Tex"})
@@ -53,7 +57,7 @@ class TestEspnGetTeamManagers(unittest.TestCase):
         league = FakeLeague([
             FakeTeam("The Flutes", [owner("Daniel", "Gardiner"), owner("Someone", "Else")])
         ])
-        self.assertEqual(espn_get_team_managers(league), {"The Flutes": "Daniel"})
+        self.assertEqual(espn_get_team_managers(league), {"The Flutes": "Dan"})
 
     def test_falls_back_to_team_name_when_no_owners(self):
         league = FakeLeague([FakeTeam("FAKE TEAM", [])])
