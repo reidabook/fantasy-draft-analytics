@@ -18,11 +18,13 @@ import argparse
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Optional
 
 sys.path.insert(0, str(Path(__file__).parent))
 
+import requests
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -37,15 +39,41 @@ DEFAULT_SITE_REPO = str(Path(__file__).resolve().parent.parent / "ticerado-bowl"
 SITE_URL = os.getenv("SITE_URL", "https://reidabook.github.io/ticerado-bowl/")
 
 
+def verify_live(index: Path, url: str = SITE_URL, timeout: float = 240, interval: float = 10) -> None:
+    """Poll the live site until it serves exactly the local index page; raise if it never does.
+
+    A successful push doesn't mean the site is up: GitHub Pages can be off
+    (e.g. repo made private) or the deploy can fail.
+    """
+    want = index.read_bytes()
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            # Unique query string so the CDN doesn't answer with a stale page.
+            resp = requests.get(url, params={"v": time.time_ns()}, timeout=15)
+            if resp.status_code == 200 and resp.content == want:
+                return
+            problem = f"HTTP {resp.status_code}" if resp.status_code != 200 else "page is stale or differs from the local render"
+        except requests.RequestException as e:
+            problem = str(e)
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f"{url} isn't serving the new page ({problem}). "
+                               "Check that the repo is public and GitHub Pages is on before sending the link.")
+        time.sleep(interval)
+
+
 def publish(repo: Path, week: int) -> None:
-    """Commit + push the rendered site. No-op commit (nothing changed) is fine."""
+    """Commit + push the rendered site, then confirm it's live. No-op commit (nothing changed) is fine."""
     git = lambda *a: subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True, text=True)  # noqa: E731
     git("add", "-A")
     if subprocess.run(["git", "-C", str(repo), "diff", "--cached", "--quiet"]).returncode == 0:
-        print("Site unchanged — nothing to publish.")
-        return
-    git("commit", "-m", f"Week {week} update")
-    git("push")
+        print("Site unchanged — nothing to push.")
+    else:
+        git("commit", "-m", f"Week {week} update")
+        git("push")
+        print("Pushed.")
+    print("Waiting for the live site to update...")
+    verify_live(repo / "index.html")
     print(f"Published: {SITE_URL}")
 
 

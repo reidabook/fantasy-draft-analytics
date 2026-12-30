@@ -35,8 +35,16 @@ def _real(data: dict, rows: List[dict]) -> List[dict]:
 
 
 def week_scores(data: dict, week: int) -> Dict[str, float]:
-    """{team_id: score} for the week, fake team included (as compute_median expects)."""
-    return {r["team_id"]: r["score"] for r in week_results(data, week)}
+    """{team_id: score} for the week, fake team included (as compute_median expects).
+    Playoff byes count: their teams still score, and weekly_update.py's median includes them."""
+    scores = {b["team_id"]: b["score"] for b in data.get("byes", {}).get(str(week), [])}
+    scores.update({r["team_id"]: r["score"] for r in week_results(data, week)})
+    return scores
+
+
+def reg_season_weeks_done(data: dict) -> int:
+    """Completed regular-season weeks — season stats (all-play, vs median, power, luck) stop there."""
+    return min(data["week"], data.get("reg_season_weeks") or data["week"])
 
 
 def week_median(data: dict, week: int) -> Optional[float]:
@@ -50,13 +58,14 @@ def season_table(data: dict) -> List[dict]:
     """
     Standings rows for real teams, with all-play record (your score vs every
     other real team, every week) and record vs the league median — sorted by
-    ESPN's actual standing. `power` is the all-play rank.
+    ESPN's actual standing. `power` is the all-play rank. Regular season only,
+    to match ESPN's W-L.
     """
     table = {
         tid: {**t, "ap_w": 0, "ap_l": 0, "med_w": 0, "med_l": 0, "scores": []}
         for tid, t in data["teams"].items() if not t["is_fake"]
     }
-    for w in range(1, data["week"] + 1):
+    for w in range(1, reg_season_weeks_done(data) + 1):
         real = _real(data, week_results(data, w))
         median = week_median(data, w)
         for r in real:
@@ -94,7 +103,7 @@ def weekly_awards(data: dict, week: int) -> List[dict]:
 
     top_id, top = find_high_scorer(week_scores(data, week), fake)
     awards.append({"key": "top_dog", "title": "Top Dog", "team_id": top_id, "value": top,
-                   "detail": f"Week-high {top:.1f} — takes the weekly payout."})
+                   "detail": f"Week-high {top:.1f}." if data.get("playoffs") else f"Week-high {top:.1f} — takes the weekly payout."})
 
     low = min(real, key=lambda r: r["score"])
     awards.append({"key": "basement", "title": "Basement Dweller", "team_id": low["team_id"], "value": low["score"],
@@ -157,6 +166,8 @@ PLAYOFF_TALK_WEEKS_OUT = 5
 
 def playoff_talk_ok(data: dict) -> bool:
     """Playoff races only get airtime in the last few regular-season weeks."""
+    if data.get("playoffs"):
+        return True
     upcoming = data["next_week"] or data["week"]
     return data["reg_season_weeks"] - upcoming < PLAYOFF_TALK_WEEKS_OUT
 
@@ -195,6 +206,8 @@ def game_of_the_week(data: dict) -> Optional[dict]:
     table = {r["id"]: r for r in season_table(data)}
     games = [m for m in data["upcoming"]
              if m["home"]["team_id"] in table and m["away"]["team_id"] in table]
+    title_games = [m for m in games if m.get("bracket") == "WINNERS_BRACKET"]
+    games = title_games or games  # in the playoffs, a title-bracket game
     if not games:
         return None
     return min(games, key=lambda m: (
@@ -243,3 +256,52 @@ def injury_spotlight(data: dict, pinned: Optional[str] = None) -> Optional[dict]
             if key in (t["manager"].lower(), t["name"].lower()):
                 return r
     return report[0]
+
+
+BRACKET_LABELS = {
+    "WINNERS_BRACKET": "Playoffs",
+    "WINNERS_CONSOLATION_LADDER": "Consolation",
+    "LOSERS_CONSOLATION_LADDER": "Toilet Bowl",
+}
+
+
+def playoff_bracket(data: dict) -> Optional[dict]:
+    """
+    Bracket state once the playoffs start (None before). Seeds are ESPN
+    standings. The toilet bowl (LOSERS_CONSOLATION_LADDER) is a race for last
+    place: losing there keeps a team alive for last, winning makes it safe, and
+    the fake team can never finish last.
+
+    {"byes": [tid], "results": [{bracket, winner, loser, w_score, l_score}],
+     "alive": [tid still in the title bracket], "eliminated": [tid knocked out last week],
+     "last_place_alive": [tid], "last_place_safe": [tid]}
+    """
+    if not data.get("playoffs"):
+        return None
+    week = data["week"]
+    fake = data["fake_team_id"]
+    results = []
+    for m in data["weeks"].get(str(week), []):
+        w, l = (m["home"], m["away"]) if m["home"]["score"] >= m["away"]["score"] else (m["away"], m["home"])
+        results.append({"bracket": m.get("bracket", "NONE"), "winner": w["team_id"], "loser": l["team_id"],
+                        "w_score": w["score"], "l_score": l["score"]})
+    byes = [b["team_id"] for b in data.get("byes", {}).get(str(week), []) if b.get("bracket") == "WINNERS_BRACKET"]
+    alive = [s["team_id"] for m in data["upcoming"] if m.get("bracket") == "WINNERS_BRACKET" for s in (m["home"], m["away"])]
+    eliminated = [r["loser"] for r in results if r["bracket"] == "WINNERS_BRACKET"]
+
+    # Toilet bowl: every real team that has lost every toilet-bowl game it played is still alive for last.
+    lost_all: Dict[str, bool] = {}
+    for w in range(reg_season_weeks_done(data) + 1, week + 1):
+        for m in data["weeks"].get(str(w), []):
+            if m.get("bracket") != "LOSERS_CONSOLATION_LADDER":
+                continue
+            for me, opp in (("home", "away"), ("away", "home")):
+                tid = m[me]["team_id"]
+                if tid == fake:
+                    continue
+                lost_all[tid] = lost_all.get(tid, True) and m[me]["score"] < m[opp]["score"]
+    return {
+        "byes": byes, "results": results, "alive": alive, "eliminated": eliminated,
+        "last_place_alive": [t for t, v in lost_all.items() if v],
+        "last_place_safe": [t for t, v in lost_all.items() if not v],
+    }

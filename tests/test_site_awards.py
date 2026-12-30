@@ -5,8 +5,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from src.site.awards import (
-    game_of_the_week, injured_starters, injury_spotlight, playoff_picture, playoff_talk_ok,
-    season_table, week_median, weekly_awards,
+    game_of_the_week, injured_starters, injury_spotlight, playoff_bracket, playoff_picture, playoff_talk_ok,
+    season_table, week_median, week_scores, weekly_awards,
 )
 
 FAKE = "99"
@@ -125,3 +125,42 @@ class TestSiteAwards(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPlayoffs(unittest.TestCase):
+    """Week 2 is the first playoff week (reg season = 1 week)."""
+
+    def setUp(self):
+        d = _data()
+        d["teams"].update({"4": _team("4", 5, 0, 1), "5": _team("5", 6, 0, 1)})
+        d.update(week=2, reg_season_weeks=1, playoffs=True, byes={"2": [{"team_id": "1", "score": 200.0, "bracket": "WINNERS_BRACKET"}]})
+        d["weeks"]["2"] = [
+            {"bracket": "WINNERS_BRACKET", "home": _side("3", 110.0), "away": _side("2", 90.0)},
+            {"bracket": "LOSERS_CONSOLATION_LADDER", "home": _side("4", 80.0), "away": _side(FAKE, 85.0)},
+            {"bracket": "LOSERS_CONSOLATION_LADDER", "home": _side("5", 95.0), "away": _side("4", 70.0)},
+        ]
+        d["upcoming"] = [{"bracket": "WINNERS_BRACKET", "home": _side("1", 0.0), "away": _side("3", 0.0)}]
+        self.data = d
+
+    def test_season_stats_stop_at_regular_season(self):
+        t1 = next(r for r in season_table(self.data) if r["id"] == "1")
+        self.assertEqual(t1["scores"], [120.0])
+
+    def test_byes_count_toward_median(self):
+        self.assertIn("1", week_scores(self.data, 2))
+
+    def test_no_payout_in_playoffs(self):
+        top = next(a for a in weekly_awards(self.data, 2) if a["key"] == "top_dog")
+        self.assertNotIn("payout", top["detail"])
+
+    def test_bracket(self):
+        b = playoff_bracket(self.data)
+        self.assertEqual(b["byes"], ["1"])
+        self.assertEqual(b["eliminated"], ["2"])
+        self.assertEqual(sorted(b["alive"]), ["1", "3"])
+        # Toilet bowl: losing keeps you alive for last; the fake team never counts.
+        self.assertEqual(b["last_place_alive"], ["4"])
+        self.assertEqual(b["last_place_safe"], ["5"])
+
+    def test_no_bracket_in_regular_season(self):
+        self.assertIsNone(playoff_bracket(_data()))

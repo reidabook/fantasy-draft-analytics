@@ -25,9 +25,17 @@ from typing import Optional
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from src.site.awards import (
-    game_of_the_week, injured_starters, injury_report, injury_spotlight, playoff_picture,
-    playoff_talk_ok, power_rankings, season_table, week_median, weekly_awards,
+    BRACKET_LABELS, game_of_the_week, injured_starters, injury_report, injury_spotlight, playoff_bracket,
+    playoff_picture, playoff_talk_ok, power_rankings, reg_season_weeks_done, season_table, week_median,
+    weekly_awards,
 )
+
+_BRACKET_ORDER = {k: i for i, k in enumerate(BRACKET_LABELS)}
+
+
+def _by_bracket(matchups: list) -> list:
+    """Title bracket first, then consolation, then toilet bowl (stable within each)."""
+    return sorted(matchups, key=lambda m: _BRACKET_ORDER.get(m.get("bracket"), -1))
 from src.site.writer import SiteCopy
 
 _TEMPLATES = Path(__file__).parent / "templates"
@@ -52,7 +60,7 @@ def _context(data: dict, copy: SiteCopy, spotlight_pin: Optional[str]) -> dict:
     upcoming = [
         {**m, "blurb": upcoming_blurbs.get(frozenset((m["home"]["team_id"], m["away"]["team_id"])), ""),
          "injuries": injured_starters(m["home"]) + injured_starters(m["away"])}
-        for m in data["upcoming"]
+        for m in _by_bracket(data["upcoming"])
     ]
     pick = frozenset((copy.game_of_week.home_id, copy.game_of_week.away_id)) if copy.game_of_week else None
     default = game_of_the_week(data)
@@ -73,13 +81,17 @@ def _context(data: dict, copy: SiteCopy, spotlight_pin: Optional[str]) -> dict:
         "awards": [{**a, "quip": quips.get(a["key"], a["detail"])} for a in weekly_awards(data, week)],
         "results": [
             {**m, "blurb": result_blurbs.get(frozenset((m["home"]["team_id"], m["away"]["team_id"])), "")}
-            for m in data["weeks"][str(week)]
+            for m in _by_bracket(data["weeks"][str(week)])
         ],
         "upcoming": upcoming,
         "gotw": gotw,
         "hero_week": issue_week(data),
         "power": power_rankings(data),
-        "tiers": playoff_picture(data),
+        "tiers": None if data.get("playoffs") else playoff_picture(data),
+        "bracket": playoff_bracket(data),
+        "bracket_labels": BRACKET_LABELS,
+        "byes": data.get("byes", {}).get(str(week), []),
+        "stats_through": reg_season_weeks_done(data),
         "playoffs_early": not playoff_talk_ok(data),
         "spotlight": injury_spotlight(data, spotlight_pin),
         "injury_counts": [r for r in injury_report(data) if r["players"]],

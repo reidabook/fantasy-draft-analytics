@@ -10,7 +10,7 @@ since team names get renamed week to week.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from src.data.fetcher import espn_get_team_managers
 
@@ -45,23 +45,36 @@ def _side(team, score: float, projected: Optional[float], lineup: list) -> dict:
     }
 
 
-def _matchups(league, week: int) -> List[dict]:
-    out = []
+def _week(league, week: int) -> Tuple[List[dict], List[dict]]:
+    """(matchups, byes) for a week. Playoff matchups carry ESPN's bracket
+    (`WINNERS_BRACKET`, `WINNERS_CONSOLATION_LADDER`, `LOSERS_CONSOLATION_LADDER`;
+    "NONE" in the regular season). A bye is a playoff team with no opponent."""
+    matchups, byes = [], []
     for box in league.box_scores(week=week):
         if box.home_team is None or box.away_team is None:
-            continue  # bye
-        out.append({
+            team, score = (box.home_team, box.home_score) if box.home_team else (box.away_team, box.away_score)
+            if team is not None:
+                byes.append({"team_id": str(team.team_id), "score": round(score or 0.0, 2),
+                             "bracket": getattr(box, "matchup_type", "NONE") or "NONE"})
+            continue
+        matchups.append({
+            "bracket": getattr(box, "matchup_type", "NONE") or "NONE",
             "home": _side(box.home_team, box.home_score, box.home_projected, box.home_lineup),
             "away": _side(box.away_team, box.away_score, box.away_projected, box.away_lineup),
         })
-    return out
+    return matchups, byes
+
+
+def _matchups(league, week: int) -> List[dict]:
+    return _week(league, week)[0]
 
 
 def collect_league_data(league, week: int, fake_team_name: str) -> dict:
     """
     `week` is the most recently completed week — the one the site recaps.
-    Weeks 1..week are pulled as completed results; week+1 (if still in the
-    regular season) as upcoming matchups with projections.
+    Weeks 1..week are pulled as completed results; week+1 (the next regular
+    season slate or playoff round, if there is one) as upcoming matchups with
+    projections. `playoffs` is True once `week` is past the regular season.
     """
     managers = espn_get_team_managers(league)
     fake_team_id = next(
@@ -87,10 +100,26 @@ def collect_league_data(league, week: int, fake_team_name: str) -> dict:
             "is_fake": str(t.team_id) == fake_team_id,
         }
 
-    weeks = {str(w): _matchups(league, w) for w in range(1, week + 1)}
+    weeks, byes = {}, {}
+    for w in range(1, week + 1):
+        weeks[str(w)], b = _week(league, w)
+        if b:
+            byes[str(w)] = b
 
+    # Next week: the regular season's next slate, or the next playoff round
+    # (ESPN returns no bracket matchups once the playoffs are over).
     next_week = week + 1
-    upcoming = _matchups(league, next_week) if next_week <= league.settings.reg_season_count else []
+    reg = league.settings.reg_season_count
+    upcoming: List[dict] = []
+    if next_week <= reg:
+        upcoming = _matchups(league, next_week)
+    else:
+        try:
+            nxt = _matchups(league, next_week)
+        except Exception:
+            nxt = []
+        if any(m["bracket"] != "NONE" for m in nxt):
+            upcoming = nxt
 
     return {
         "league_name": league.settings.name,
@@ -103,5 +132,7 @@ def collect_league_data(league, week: int, fake_team_name: str) -> dict:
         "generated_at": datetime.now().isoformat(timespec="minutes"),
         "teams": teams,
         "weeks": weeks,
+        "byes": byes,
+        "playoffs": week > reg,
         "upcoming": upcoming,
     }

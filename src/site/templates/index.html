@@ -150,12 +150,15 @@ footer { border-top: 1px solid var(--rule); padding-top: 20px; padding-bottom: 4
 {% macro injuries(list) -%}
   {%- if list %}<p class="inj"><span class="kicker">Injury watch</span> {% for p in list %}{{ p.name }} <b>{{ p.injury|replace("_", " ")|lower }}</b>{{ ", " if not loop.last }}{% endfor %}</p>{% endif -%}
 {%- endmacro %}
+{% macro btag(m) -%}
+  {%- if m.bracket and m.bracket != "NONE" %}<p class="kicker">{{ bracket_labels.get(m.bracket, m.bracket) }}</p>{% endif -%}
+{%- endmacro %}
 {% macro side(s, other, final) -%}
   {%- set t = teams[s.team_id] -%}
   <div class="side {% if final %}{{ 'won' if s.score > other.score else 'lost' }}{% endif %}">
     {{ logo(s.team_id) }}
     <div class="nm"><span class="team">{{ tname(s.team_id) }}</span>
-      <span class="mgr">{% if t.is_fake %}<span class="median-tag">LEAGUE MEDIAN</span>{% else %}{{ t.manager }} · {{ t.wins }}-{{ t.losses }}{% endif %}</span></div>
+      <span class="mgr">{% if t.is_fake %}<span class="median-tag">LEAGUE MEDIAN</span>{% else %}{{ t.manager }}{% if data.playoffs %} · #{{ t.standing }} seed{% endif %} · {{ t.wins }}-{{ t.losses }}{% endif %}</span></div>
     <span class="pts">{% if final %}{{ "%.1f"|format(s.score) }}{% elif t.is_fake %}—{% else %}{{ "%.1f"|format(s.projected) }}{% endif %}</span>
   </div>
 {%- endmacro %}
@@ -164,7 +167,7 @@ footer { border-top: 1px solid var(--rule); padding-top: 20px; padding-bottom: 4
 <div class="archived"><div class="wrap">Archived issue · Week {{ hero_week }} · <a href="{{ root }}index.html">Go to the latest issue →</a></div></div>
 {% endif %}
 <header class="masthead wrap">
-  <p class="kicker">{{ data.league_name }} · {{ data.season }} · Regular season</p>
+  <p class="kicker">{{ data.league_name }} · {{ data.season }} · {{ "Playoffs" if data.playoffs else "Regular season" }}</p>
   <h1>Week {{ hero_week }}</h1>
   <p class="dek">{{ copy.dek }}</p>
   <div class="asof meta">Data as of {{ as_of }}</div>
@@ -191,7 +194,7 @@ footer { border-top: 1px solid var(--rule); padding-top: 20px; padding-bottom: 4
 
     {% if gotw %}
     <article class="card match feature">
-      <p class="kicker">Game of the Week</p>
+      <p class="kicker">Game of the Week{% if gotw.bracket and gotw.bracket != "NONE" %} · {{ bracket_labels.get(gotw.bracket, gotw.bracket) }}{% endif %}</p>
       {{ side(gotw.home, gotw.away, false) }}
       {{ side(gotw.away, gotw.home, false) }}
       {% if gotw.why or gotw.blurb %}<p class="blurb">{{ gotw.why or gotw.blurb }}</p>{% endif %}
@@ -203,6 +206,7 @@ footer { border-top: 1px solid var(--rule); padding-top: 20px; padding-bottom: 4
     <div class="cards">
       {% for m in upcoming %}
       <article class="card match">
+        {{ btag(m) }}
         {{ side(m.home, m.away, false) }}
         {{ side(m.away, m.home, false) }}
         {% if m.blurb %}<p class="blurb">{{ m.blurb }}</p>{% endif %}
@@ -235,7 +239,7 @@ footer { border-top: 1px solid var(--rule); padding-top: 20px; padding-bottom: 4
     </article>
     {% endif %}
 
-    <div class="section-head"><h3>The Pecking Order</h3><span class="meta">Power rankings · through week {{ week }}</span></div>
+    <div class="section-head"><h3>The Pecking Order</h3><span class="meta">Power rankings · {% if data.playoffs %}final regular season{% else %}through week {{ week }}{% endif %}</span></div>
     <p class="section-copy">{{ copy.power }}</p>
     <ol class="pecking">
       {% for r in power %}
@@ -258,6 +262,20 @@ footer { border-top: 1px solid var(--rule); padding-top: 20px; padding-bottom: 4
       {% endfor %}
     </div>
     {% endif %}
+
+    {% endif %}
+
+    {% if bracket %}
+    <div class="section-head"><h3>The Bracket</h3><span class="meta">{{ data.playoff_teams }} teams · seeds = regular-season finish</span></div>
+    <p class="section-copy">{{ copy.playoffs }}</p>
+    <div class="tiers">
+      {% for key, label, cls in [("alive", "Still alive for the title", "in"), ("eliminated", "Knocked out last week", "miracle"), ("last_place_alive", "Alive for last place", "miracle"), ("last_place_safe", "Safe from last", "in")] %}
+      {% if bracket[key] %}
+      <div class="tier tier-{{ cls }}"><p class="kicker">{{ label }}</p>
+        <ul>{% for tid in bracket[key] %}<li>{% if key in ("alive", "eliminated") %}#{{ teams[tid].standing }} {% endif %}{{ teams[tid].name }} <span class="meta">{{ teams[tid].manager }}</span></li>{% endfor %}</ul></div>
+      {% endif %}
+      {% endfor %}
+    </div>
     {% endif %}
 
     <div class="section-head"><h3>Last Week</h3><span class="meta">Week {{ week }} · final{% if median is not none %} · median {{ "%.2f"|format(median) }}{% endif %}</span></div>
@@ -268,6 +286,7 @@ footer { border-top: 1px solid var(--rule); padding-top: 20px; padding-bottom: 4
     <div class="cards">
       {% for m in results %}
       <article class="card match">
+        {{ btag(m) }}
         {{ side(m.home, m.away, true) }}
         {{ side(m.away, m.home, true) }}
         {% set w = m.home if m.home.score >= m.away.score else m.away %}
@@ -276,6 +295,7 @@ footer { border-top: 1px solid var(--rule); padding-top: 20px; padding-bottom: 4
       </article>
       {% endfor %}
     </div>
+    {% if byes %}<p class="meta" style="margin-top:14px">Byes · {% for b in byes %}#{{ teams[b.team_id].standing }} {{ teams[b.team_id].manager }} ({{ "%.1f"|format(b.score) }}){{ ", " if not loop.last }}{% endfor %}</p>{% endif %}
     <p class="more"><a href="#awards">Week {{ week }} awards →</a> <a href="#standings">Full standings →</a></p>
   </section>
 
@@ -304,7 +324,7 @@ footer { border-top: 1px solid var(--rule); padding-top: 20px; padding-bottom: 4
   </section>
 
   <section class="tab" id="standings">
-    <div class="section-head" style="margin-top:0"><h3>Standings</h3><span class="meta">Through week {{ week }}</span></div>
+    <div class="section-head" style="margin-top:0"><h3>Standings</h3><span class="meta">{% if data.playoffs %}Final regular season · seeds{% else %}Through week {{ week }}{% endif %}</span></div>
     <div class="table-wrap">
       <table>
         <thead><tr><th>#</th><th class="tm">Team</th><th>W-L</th><th>PF</th><th>PA</th><th>All-Play</th><th>vs Med</th><th>Luck</th><th>Pwr</th><th>Strk</th></tr></thead>
